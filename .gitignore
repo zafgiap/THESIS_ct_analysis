@@ -1,0 +1,19 @@
+# Build output
+build/
+*.o
+*.d
+*.a
+*.out
+*.elf
+*.bin
+*.hex
+*.dSYM/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Large raw measurement dumps (keep summaries/plots in results/)
+results/**/*.raw
+results/**/*.csv.gz
