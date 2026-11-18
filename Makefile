@@ -2,13 +2,16 @@
 # THESIS_dudect_test - build system
 #
 #   make examples          build the upstream dudect examples (sanity checks)
-#   make tests             build every tests/dut_*.c (one binary per file)
+#   make tests             build every leakage_tests/TH_<name>_test/
+#	make tb				   build every targets/TH_<name>_tb/
+#   make TH_<name>_test    build a single leakage test
+#	make TH_<name>_tb      build a single tb code    
 #   make OPT=-O0 ...       change the optimisation level (it affects leakage!)
 #   make CC=riscv64-unknown-elf-gcc ...   cross-compile (e.g. for CVA6)
 #   make clean
 #
-# Each tests/dut_<name>.c is linked with every .c file in targets/<name>/
-# (if that folder exists).
+# Each leakage_tests/TH_<name>_test/ is linked with every .c file in
+# targets/TH_<name>/ (headers there are on the include path).
 # ---------------------------------------------------------------------------
 
 CC      ?= cc
@@ -37,10 +40,10 @@ examples: $(EXAMPLES)
 
 # The simple example leaks at -O0; higher optimisation may make it constant time.
 $(BUILD)/examples/dudect_simple_O0: $(EX_DIR)/simple/example.c $(DUDECT_DIR)/dudect.h | $(BUILD)/examples
-	$(CC) $(CFLAGS) -O0 $(INCS) -DMEASUREMENTS_PER_CHUNK=100000 -o $@ $< $(LDLIBS)
+	$(CC) $(CFLAGS) -O0 $(INCS) -o $@ $< $(LDLIBS)
 
 $(BUILD)/examples/dudect_simple_O2: $(EX_DIR)/simple/example.c $(DUDECT_DIR)/dudect.h | $(BUILD)/examples
-	$(CC) $(CFLAGS) -O2 $(INCS) -DMEASUREMENTS_PER_CHUNK=100000 -o $@ $< $(LDLIBS)
+	$(CC) $(CFLAGS) -O2 $(INCS) -o $@ $< $(LDLIBS)
 
 $(BUILD)/examples/dudect_aes32: $(wildcard $(EX_DIR)/aes32/*.c) $(DUDECT_DIR)/dudect.h | $(BUILD)/examples
 	$(CC) $(CFLAGS) $(OPT) $(INCS) -o $@ $(wildcard $(EX_DIR)/aes32/*.c) $(LDLIBS)
@@ -54,18 +57,66 @@ $(BUILD)/examples/dudect_donna: $(wildcard $(EX_DIR)/donna/*.c) $(DUDECT_DIR)/du
 $(BUILD)/examples/dudect_donnabad: $(wildcard $(EX_DIR)/donnabad/*.c) $(DUDECT_DIR)/dudect.h | $(BUILD)/examples
 	$(CC) $(CFLAGS) $(OPT) $(INCS) -o $@ $(wildcard $(EX_DIR)/donnabad/*.c) $(LDLIBS)
 
-# --- tests --------------------------------------------------------------
-TEST_SRCS := $(wildcard leakage_tests/dut_*.c)
-TEST_BINS := $(patsubst leakage_tests/dut_%.c,$(BUILD)/leakage_tests/dut_%,$(TEST_SRCS))
+# --- leakage tests -----------------------------------------------------------
+# 
+#	The code below compiles and links every new custom leakage_tests/ test
+#	we create, automatically
+#
+# Convention:
+#   leakage_tests/TH_<name>_test/*.c   dudect test program (one main())
+#   targets/TH_<name>/*.c, *.h         implementation under test
+# Output:
+#   build/leakage_tests/TH_<name>_test
+#------------------------------------------------------------------------------
+
+TESTS_DIR   := leakage_tests
+TARGETS_DIR := targets
+
+# Assume we only have TH_simple as a test: TEST_NAMES = TH_simple
+TEST_NAMES := $(patsubst $(TESTS_DIR)/%_test/,%,$(wildcard $(TESTS_DIR)/TH_*_test/))
+
+# Assume we only have TH_simple as a test: TEST_BINS = build/leakage_tests/TH_simple_test
+TEST_BINS  := $(patsubst %,$(BUILD)/$(TESTS_DIR)/%_test,$(TEST_NAMES))
 
 tests: $(TEST_BINS)
 
-.SECONDEXPANSION:
-$(BUILD)/leakage_tests/dut_%: leakage_tests/dut_%.c $$(wildcard targets/$$*/*.c) $(DUDECT_DIR)/dudect.h | $(BUILD)/leakage_tests
-	$(CC) $(CFLAGS) $(OPT) $(INCS) -Itargets/$* -o $@ $< $(wildcard targets/$*/*.c) $(LDLIBS)
+# Shortcut: `make TH_*` builds just that one
+# The rule after .PHONY has no command, the work is done by the next rule
+.PHONY: $(TEST_NAMES:%=%_test)
+$(TEST_NAMES:%=%_test): %_test: $(BUILD)/$(TESTS_DIR)/%_test
 
-# --- misc --------------------------------------------------------------------
-$(BUILD)/examples $(BUILD)/leakage_tests:
+.SECONDEXPANSION:
+$(BUILD)/$(TESTS_DIR)/%_test: $$(wildcard $(TESTS_DIR)/$$*_test/*.c $(TESTS_DIR)/$$*_test/*.h) \
+                              $$(filter-out $(TARGETS_DIR)/$$*/$$*_tb.c,$$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h)) \
+                              $(DUDECT_DIR)/dudect.h | $(BUILD)/$(TESTS_DIR)
+	$(CC) $(CFLAGS) $(OPT) $(INCS) -I$(TARGETS_DIR)/$* -o $@ $(filter %.c,$^) $(LDLIBS)
+
+# --- testbenches -------------------------------------------------------------
+# Convention:
+#   targets/TH_<name>/TH_<name>_tb.c   testbench (one main())
+# Output:
+#   build/testbenches/TH_<name>_tb
+#------------------------------------------------------------------------------
+
+# Assume only TH_simple has a testbench: TB_NAMES = TH_simple
+TB_NAMES := $(patsubst %_tb.c,%,$(notdir $(wildcard $(TARGETS_DIR)/TH_*/TH_*_tb.c)))
+TB_BINS  := $(patsubst %,$(BUILD)/testbenches/%_tb,$(TB_NAMES))
+
+.PHONY: tb
+tb: $(TB_BINS)
+
+# Shortcut: `make TH_simple_tb` builds just that one
+.PHONY: $(TB_NAMES:%=%_tb)
+$(TB_NAMES:%=%_tb): %_tb: $(BUILD)/testbenches/%_tb
+
+$(BUILD)/testbenches/%_tb: $$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h) | $(BUILD)/testbenches
+	$(CC) $(CFLAGS) $(OPT) -I$(TARGETS_DIR)/$* -o $@ $(filter %.c,$^) $(LDLIBS)
+
+$(BUILD)/testbenches:
+	mkdir -p $@
+
+# --- Create build/examples/ & build/leakage_tests/ ---------------------------
+$(BUILD)/examples $(BUILD)/$(TESTS_DIR):
 	mkdir -p $@
 
 clean:

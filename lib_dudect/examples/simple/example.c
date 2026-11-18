@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define MEASUREMENTS_PER_CHUNK 100000
 #define DUDECT_IMPLEMENTATION
 #include "dudect.h"
 
