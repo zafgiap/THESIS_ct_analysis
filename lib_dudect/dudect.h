@@ -212,7 +212,9 @@ static int cmp(const int64_t *a, const int64_t *b) {
 }
 
 /* Z: Returns the timing measurement at a specified percentile of an already sorted array - A value in the 
-80th percentile means that the value is greater than or equal than 80% of the values in the dataset */
+80th percentile means that the value is greater than or equal than 80% of the values in the dataset and
+the specific percentile t-test will use only those values for the final calculation. The value is a threshold
+below which 80% of measurements fall */
 static int64_t percentile(int64_t *a_sorted, double which, size_t size) {
   size_t array_position = (size_t)((double)size * (double)which);
   assert(array_position < size);
@@ -224,10 +226,11 @@ static int64_t percentile(int64_t *a_sorted, double which, size_t size) {
  the exponential tendency is meant to approximately match
  the measurements distribution, but there's not more science
  than that.
+ Z: Most of the tests trim only the extreme slow outliers (e.g. OS noise)
 */
 static void prepare_percentiles(dudect_ctx_t *ctx) {
   /* Z: Shorting the execution times array and choosing/preparing different (large) percentile numbers 
-  to perform the POST processing cropping*/
+  to perform the POST processing cropping */
   qsort(ctx->exec_times, ctx->config->number_measurements, sizeof(int64_t), (int (*)(const void *, const void *))cmp);
   for (size_t i = 0; i < DUDECT_NUMBER_PERCENTILES; i++) {
     ctx->percentiles[i] = percentile(

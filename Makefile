@@ -2,16 +2,16 @@
 # THESIS_dudect_test - build system
 #
 #   make examples          build the upstream dudect examples (sanity checks)
-#   make tests             build every leakage_tests/TH_<name>_test/
-#	make tb				   build every targets/TH_<name>_tb/
+#   make tests             build every TH_leakage_tests/TH_<name>_test/
+#	make tb				   build every TH_targets/TH_<name>_tb/
 #   make TH_<name>_test    build a single leakage test
 #	make TH_<name>_tb      build a single tb code    
 #   make OPT=-O0 ...       change the optimisation level (it affects leakage!)
 #   make CC=riscv64-unknown-elf-gcc ...   cross-compile (e.g. for CVA6)
 #   make clean
 #
-# Each leakage_tests/TH_<name>_test/ is linked with every .c file in
-# targets/TH_<name>/ (headers there are on the include path).
+# Each TH_leakage_tests/TH_<name>_test/ is linked with every .c file in
+# TH_targets/TH_<name>/ (headers there are on the include path).
 # ---------------------------------------------------------------------------
 
 CC      ?= cc
@@ -59,23 +59,23 @@ $(BUILD)/examples/dudect_donnabad: $(wildcard $(EX_DIR)/donnabad/*.c) $(DUDECT_D
 
 # --- leakage tests -----------------------------------------------------------
 # 
-#	The code below compiles and links every new custom leakage_tests/ test
+#	The code below compiles and links every new custom TH_leakage_tests/ test
 #	we create, automatically
 #
 # Convention:
-#   leakage_tests/TH_<name>_test/*.c   dudect test program (one main())
-#   targets/TH_<name>/*.c, *.h         implementation under test
+#   TH_leakage_tests/TH_<name>_test/*.c   dudect test program (one main())
+#   TH_targets/TH_<name>/*.c, *.h         implementation under test
 # Output:
-#   build/leakage_tests/TH_<name>_test
+#   build/TH_leakage_tests/TH_<name>_test
 #------------------------------------------------------------------------------
 
-TESTS_DIR   := leakage_tests
-TARGETS_DIR := targets
+TESTS_DIR   := TH_leakage_tests
+TARGETS_DIR := TH_targets
 
 # Assume we only have TH_simple as a test: TEST_NAMES = TH_simple
 TEST_NAMES := $(patsubst $(TESTS_DIR)/%_test/,%,$(wildcard $(TESTS_DIR)/TH_*_test/))
 
-# Assume we only have TH_simple as a test: TEST_BINS = build/leakage_tests/TH_simple_test
+# Assume we only have TH_simple as a test: TEST_BINS = build/TH_leakage_tests/TH_simple_test
 TEST_BINS  := $(patsubst %,$(BUILD)/$(TESTS_DIR)/%_test,$(TEST_NAMES))
 
 tests: $(TEST_BINS)
@@ -91,31 +91,31 @@ $(BUILD)/$(TESTS_DIR)/%_test: $$(wildcard $(TESTS_DIR)/$$*_test/*.c $(TESTS_DIR)
                               $(DUDECT_DIR)/dudect.h | $(BUILD)/$(TESTS_DIR)
 	$(CC) $(CFLAGS) $(OPT) $(INCS) -I$(TARGETS_DIR)/$* -o $@ $(filter %.c,$^) $(LDLIBS)
 
-# --- testbenches -------------------------------------------------------------
+# --- TH_testbenches ----------------------------------------------------------
 # Convention:
-#   targets/TH_<name>/TH_<name>_tb.c   testbench (one main())
+#   TH_targets/TH_<name>/TH_<name>_tb.c   testbench (one main())
 # Output:
-#   build/testbenches/TH_<name>_tb
+#   build/TH_testbenches/TH_<name>_tb
 #------------------------------------------------------------------------------
 
 # Assume only TH_simple has a testbench: TB_NAMES = TH_simple
 TB_NAMES := $(patsubst %_tb.c,%,$(notdir $(wildcard $(TARGETS_DIR)/TH_*/TH_*_tb.c)))
-TB_BINS  := $(patsubst %,$(BUILD)/testbenches/%_tb,$(TB_NAMES))
+TB_BINS  := $(patsubst %,$(BUILD)/TH_testbenches/%_tb,$(TB_NAMES))
 
 .PHONY: tb
 tb: $(TB_BINS)
 
 # Shortcut: `make TH_simple_tb` builds just that one
 .PHONY: $(TB_NAMES:%=%_tb)
-$(TB_NAMES:%=%_tb): %_tb: $(BUILD)/testbenches/%_tb
+$(TB_NAMES:%=%_tb): %_tb: $(BUILD)/TH_testbenches/%_tb
 
-$(BUILD)/testbenches/%_tb: $$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h) | $(BUILD)/testbenches
+$(BUILD)/TH_testbenches/%_tb: $$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h) | $(BUILD)/TH_testbenches
 	$(CC) $(CFLAGS) $(OPT) -I$(TARGETS_DIR)/$* -o $@ $(filter %.c,$^) $(LDLIBS)
 
-$(BUILD)/testbenches:
+$(BUILD)/TH_testbenches:
 	mkdir -p $@
 
-# --- Create build/examples/ & build/leakage_tests/ ---------------------------
+# --- Create build/examples/ & build/TH_leakage_tests/ ------------------------
 $(BUILD)/examples $(BUILD)/$(TESTS_DIR):
 	mkdir -p $@
 
