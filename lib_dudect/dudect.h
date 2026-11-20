@@ -110,13 +110,20 @@ extern "C" {
 #define DUDECT_LOG 1
 
 /*
-   Z: write one .csv point for every t-test, every this many samples of a batch. Reducing it trades
-   run time and file size for plot resolution
+   Z: minimum gap (in cumulative samples) between two .csv points of every t-test. Reducing it trades
+   run time and file size for plot resolution at the start of the run
 
    - 100 for a target code that leaks very fast
    - 1000 - 10000 is a reasonable intermediate value
 */
 #define DUDECT_FILE_WRITE_STEP 1000
+
+/*
+   Z: after DUDECT_FILE_WRITE_STEP * DUDECT_FILE_WRITE_DENSITY samples the gap between .csv points
+   stops being fixed and becomes (samples so far) / DUDECT_FILE_WRITE_DENSITY, i.e. points become
+   log-spaced. Higher value = more points: ~2.3 * DUDECT_FILE_WRITE_DENSITY points per 10x of samples
+*/
+#define DUDECT_FILE_WRITE_DENSITY 100
 
 /* perform this many tests in total:
    - 1 first order uncropped test,
@@ -132,7 +139,7 @@ extern "C" {
 #endif
 
 // ======================================================================== //
-// Z: Measurement related #defines end
+// Z: end: Measurement related #defines
 // ======================================================================== //
 
 typedef struct {
@@ -154,6 +161,7 @@ typedef struct {
   dudect_config_t *config;
   ttest_ctx_t *ttest_ctxs[DUDECT_TESTS];
   int64_t *percentiles;
+  uint64_t next_write; // Z: cumulative sample count at which the next .csv point is written
 } dudect_ctx_t;
 
 typedef enum {
@@ -468,12 +476,19 @@ static void update_statistics(dudect_ctx_t *ctx) {
     }
 
     #if DUDECT_LOG
-    /* Z: Every DUDECT_FILE_WRITE_STEP samples, save the current t value of every t-test to its .csv file.
-       The x axis (n[0] + n[1]) is cumulative, so it keeps growing across batches */
-    if (i % DUDECT_FILE_WRITE_STEP == 0) {
+    /* Z: When the cumulative sample count reaches next_write, save the current t value of every
+       t-test to its .csv file, then schedule the next write:
+         gap = max(DUDECT_FILE_WRITE_STEP, total / DUDECT_FILE_WRITE_DENSITY)
+       The full test (index 0) receives every sample, so its n[0] + n[1] is the cumulative count
+       across all batches (unlike i, which restarts at every dudect_main() call) */
+    uint64_t total = (uint64_t)(ctx->ttest_ctxs[0]->n[0] + ctx->ttest_ctxs[0]->n[1]);
+    if (total >= ctx->next_write) {
       for (int t = 0; t < DUDECT_TESTS; t++) {
         t_intermediate_compute(ctx, t);
       }
+      uint64_t gap = total / DUDECT_FILE_WRITE_DENSITY;
+      if (gap < DUDECT_FILE_WRITE_STEP) gap = DUDECT_FILE_WRITE_STEP;
+      ctx->next_write = total + gap;
     }
     #endif /* DUDECT_LOG */
   }
@@ -630,6 +645,7 @@ int dudect_init(dudect_ctx_t *ctx, dudect_config_t *conf)
   }
 
   ctx->percentiles = (int64_t*) calloc(DUDECT_NUMBER_PERCENTILES, sizeof(int64_t));
+  ctx->next_write = DUDECT_FILE_WRITE_STEP;
 
   #if DUDECT_LOG
   /* Z: Remove the .csv files of a previous run (remove() fails silently if a file doesn't exist).

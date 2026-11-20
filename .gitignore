@@ -16,3 +16,9 @@ build/
 
 # Large csv files (for now)
 ttest_*
+
+# venv
+.TH_venv
+
+# png files (for now)
+*.png
