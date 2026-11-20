@@ -64,6 +64,10 @@
 extern "C" {
 #endif
 
+/*  - #define DUDECT_IMPLEMENTATION: jump to else and using a #undef trick include
+    both the "header" and "source" files 
+    - #define DUDECT_IMPLEMENTATION NOT used, then only "header" is included
+*/
 #ifndef DUDECT_IMPLEMENTATION
 
 #ifndef DUDECT_H_INCLUDED
@@ -78,7 +82,7 @@ extern "C" {
 #include <x86intrin.h>
 #endif
 
-#ifdef DUDECT_VISIBLITY_STATIC
+#ifdef DUDECT_VISIBILITY_STATIC
 #define DUDECT_VISIBILITY static
 #else
 #define DUDECT_VISIBILITY extern
@@ -89,8 +93,30 @@ extern "C" {
    In a multi-file library what follows would be the public-facing dudect.h
 */
 
-#define DUDECT_ENOUGH_MEASUREMENTS (10000) /* do not draw any conclusion before we reach this many measurements */
-#define DUDECT_NUMBER_PERCENTILES  (100)
+// ======================================================================== //
+// Z: Measurement related #defines - Change here
+// ======================================================================== //
+
+/* Z: Do not draw any conclusion before we reach this many measurements (for the t_test with the max t) */
+#define DUDECT_ENOUGH_MEASUREMENTS 10000
+
+/* Z: Number of percentile cropped ttests that will be performed */
+#define DUDECT_NUMBER_PERCENTILES  10
+
+/* Z: per-class samples a test needs before its t value is written to its .csv */
+#define DUDECT_MIN_NUMBER_FILE_WRITES 1000
+
+/* Z: 1 = write the t-test .csv files, 0 = disabled (faster runs) */
+#define DUDECT_LOG 1
+
+/*
+   Z: write one .csv point for every t-test, every this many samples of a batch. Reducing it trades
+   run time and file size for plot resolution
+
+   - 100 for a target code that leaks very fast
+   - 1000 - 10000 is a reasonable intermediate value
+*/
+#define DUDECT_FILE_WRITE_STEP 1000
 
 /* perform this many tests in total:
    - 1 first order uncropped test,
@@ -98,6 +124,16 @@ extern "C" {
    - 1 second order test
 */
 #define DUDECT_TESTS (1+DUDECT_NUMBER_PERCENTILES+1)
+
+/* Z: Folder where the t-test .csv files are written (relative to the directory the
+   binary is launched from, unless an absolute path is passed with -DDUDECT_RESULTS_DIR=...) */
+#ifndef DUDECT_RESULTS_DIR
+#define DUDECT_RESULTS_DIR "TH_results"
+#endif
+
+// ======================================================================== //
+// Z: Measurement related #defines end
+// ======================================================================== //
 
 typedef struct {
   size_t chunk_size;
@@ -352,6 +388,57 @@ static void measure(dudect_ctx_t *ctx) {
   }
 }
 
+/* Z: Nominal percentage of the fastest measurements kept by cropped test k (1..DUDECT_NUMBER_PERCENTILES).
+   Same formula as prepare_percentiles(); percentiles[k - 1] holds the matching cycle-count threshold */
+static double crop_percentage(int k) {
+  return 100.0 * (1 - pow(0.5, 10 * (double)k / DUDECT_NUMBER_PERCENTILES));
+}
+
+#if DUDECT_LOG
+/* Z: Builds the .csv filename for t-test number t_test_num.
+   Index layout: 0 = full (uncropped) test        -> ttest_full.csv
+                 1..DUDECT_NUMBER_PERCENTILES      -> ttest_<percentage>_crop.csv (e.g. ttest_06.697_crop.csv)
+                 DUDECT_TESTS - 1 = second order   -> ttest_second_order.csv
+   The percentage is zero-padded (%06.3f) so alphabetical order = crop order */
+static void ttest_csv_name(char *buf, size_t len, int t_test_num) {
+  if (t_test_num == 0) {
+    snprintf(buf, len, DUDECT_RESULTS_DIR "/ttest_full.csv");
+  } else if (t_test_num == DUDECT_TESTS - 1) {
+    snprintf(buf, len, DUDECT_RESULTS_DIR "/ttest_second_order.csv");
+  } else {
+    snprintf(buf, len, DUDECT_RESULTS_DIR "/ttest_%06.3f_crop.csv", crop_percentage(t_test_num));
+  }
+}
+
+/* Z: Intermediate t_compute() implementation. Appends one "t,measurements" row
+   to the .csv file of t-test number t_test_num, for the t-tests plots */
+static void t_intermediate_compute(dudect_ctx_t *d_ctx, int t_test_num) {
+  ttest_ctx_t *ctx = d_ctx->ttest_ctxs[t_test_num];
+
+  /* Z: skip until both classes of this test have enough samples (means have settled).
+     This also avoids the division by zero of t_compute() when n < 2 */
+  if (fmin(ctx->n[0], ctx->n[1]) < DUDECT_MIN_NUMBER_FILE_WRITES) return;
+
+  double t_value = fabs(t_compute(ctx));
+  unsigned long long measurements = (unsigned long long)(ctx->n[0] + ctx->n[1]);
+
+  char title[256];
+  ttest_csv_name(title, sizeof(title), t_test_num);
+
+  FILE *f = fopen(title, "a");
+  if (f == NULL) {
+    perror(title);
+    return;
+  }
+  /* Z: In "a" mode the initial position is implementation-defined (start or end of file),
+     so move to the end explicitly: then ftell() = file size, and 0 means a new (empty) file */
+  fseek(f, 0, SEEK_END);
+  if (ftell(f) == 0) fprintf(f, "t,measurements\n"); // header on a new (empty) file
+  fprintf(f, "%f,%llu\n", t_value, measurements);
+  fclose(f);
+}
+#endif /* DUDECT_LOG */
+
 static void update_statistics(dudect_ctx_t *ctx) {
   for (size_t i = 10 /* discard the first few measurements */; i < (ctx->config->number_measurements-1); i++) {
     int64_t difference = ctx->exec_times[i];
@@ -375,10 +462,20 @@ static void update_statistics(dudect_ctx_t *ctx) {
 
     // 3. second-order test (only if we have more than 10000 measurements).
     // Centered product pre-processing.
-    if (ctx->ttest_ctxs[0]->n[0] > 10000) {
+    if (ctx->ttest_ctxs[0]->n[0] > DUDECT_ENOUGH_MEASUREMENTS) {
       double centered = (double)difference - ctx->ttest_ctxs[0]->mean[ctx->classes[i]];
       t_push(ctx->ttest_ctxs[1 + DUDECT_NUMBER_PERCENTILES], centered * centered, ctx->classes[i]);
     }
+
+    #if DUDECT_LOG
+    /* Z: Every DUDECT_FILE_WRITE_STEP samples, save the current t value of every t-test to its .csv file.
+       The x axis (n[0] + n[1]) is cumulative, so it keeps growing across batches */
+    if (i % DUDECT_FILE_WRITE_STEP == 0) {
+      for (int t = 0; t < DUDECT_TESTS; t++) {
+        t_intermediate_compute(ctx, t);
+      }
+    }
+    #endif /* DUDECT_LOG */
   }
 }
 
@@ -395,19 +492,23 @@ static void report_test(ttest_ctx_t *x) {
 
 /* Z: Careful !!! As of now the implementation returns the greatest t value from all the uncropped and 
 whatever percentile tests --> we will need to investigate them separately */
-static ttest_ctx_t *max_test(dudect_ctx_t *ctx) {
-  size_t ret = 0;
-  double max = 0;
+/* Z: Returns NULL if no test has enough measurements in both classes yet
+   (upstream silently fell back to test 0 in that case) */
+static ttest_ctx_t *max_test(dudect_ctx_t *ctx, int *ttest) {
+  ttest_ctx_t *ret = NULL;
+  double max = -1; // so that any qualifying test wins, even one with t = 0
   for (size_t i = 0; i < DUDECT_TESTS; i++) {
-    if (ctx->ttest_ctxs[i]->n[0] > DUDECT_ENOUGH_MEASUREMENTS) {
+    /* Z: both classes must have enough measurements to consider the result reliable */
+    if (fmin(ctx->ttest_ctxs[i]->n[0], ctx->ttest_ctxs[i]->n[1]) > DUDECT_ENOUGH_MEASUREMENTS) {
       double x = fabs(t_compute(ctx->ttest_ctxs[i]));
       if (max < x) {
         max = x;
-        ret = i;
+        *ttest = i;
+        ret = ctx->ttest_ctxs[i];
       }
     }
   }
-  return ctx->ttest_ctxs[ret];
+  return ret;
 }
 
 static dudect_state_t report(dudect_ctx_t *ctx) {
@@ -429,19 +530,34 @@ static dudect_state_t report(dudect_ctx_t *ctx) {
   report_test(ctx->ttest_ctxs[1 + DUDECT_NUMBER_PERCENTILES]);
   #endif /* DUDECT_TRACE */
 
-  ttest_ctx_t *t = max_test(ctx);
+  int ttest = -1; // Z: index of the test with the max t (written by max_test)
+  ttest_ctx_t *t = max_test(ctx, &ttest);
+
+  /* Z: No test has more than DUDECT_ENOUGH_MEASUREMENTS in BOTH classes yet -> no verdict.
+     Progress is shown with the raw test (test 0), the one that fills fastest */
+  if (t == NULL) {
+    ttest_ctx_t *raw = ctx->ttest_ctxs[0];
+    printf("meas: %7.2lf M, ", ((raw->n[0] + raw->n[1]) / 1e6));
+    printf("not enough measurements (%.0f still to go per class).\n",
+           DUDECT_ENOUGH_MEASUREMENTS + 1 - fmin(raw->n[0], raw->n[1]));
+    return DUDECT_NO_LEAKAGE_EVIDENCE_YET;
+  }
+
   double max_t = fabs(t_compute(t));
   double number_traces_max_t = t->n[0] + t->n[1];
   double max_tau = max_t / sqrt(number_traces_max_t);
 
   // print the number of measurements of the test that yielded max t.
   // sometimes you can see this number go down - this can be confusing
-  // but can happen (different test)
-  printf("meas: %7.2lf M, ", (number_traces_max_t / 1e6));
-  if (number_traces_max_t < DUDECT_ENOUGH_MEASUREMENTS) {
-    printf("not enough measurements (%.0f still to go).\n", DUDECT_ENOUGH_MEASUREMENTS-number_traces_max_t);
-    return DUDECT_NO_LEAKAGE_EVIDENCE_YET;
-  }
+  // but can happen (different test).
+  // if max t is from a cropping ttest, print the corresponding percentile
+  if (0 < ttest && ttest < DUDECT_TESTS - 1)
+    printf("%.3f%% crop ttest (< %lld cycles) had max t, meas: %7.2lf M, ",
+           crop_percentage(ttest), (long long)ctx->percentiles[ttest - 1], (number_traces_max_t / 1e6));
+  else if (ttest == 0)
+    printf("Full ttest had max t, meas: %7.2lf M, ", (number_traces_max_t / 1e6));
+  else
+    printf("Second order ttest had max t, meas: %7.2lf M, ", (number_traces_max_t / 1e6));
 
   /*
    * We report the following statistics:
@@ -514,6 +630,16 @@ int dudect_init(dudect_ctx_t *ctx, dudect_config_t *conf)
   }
 
   ctx->percentiles = (int64_t*) calloc(DUDECT_NUMBER_PERCENTILES, sizeof(int64_t));
+
+  #if DUDECT_LOG
+  /* Z: Remove the .csv files of a previous run (remove() fails silently if a file doesn't exist).
+     Uses the same ttest_csv_name() as the writer, so it always deletes exactly the files we create */
+  for (int i = 0; i < DUDECT_TESTS; i++) {
+    char title[256];
+    ttest_csv_name(title, sizeof(title), i);
+    remove(title);
+  }
+  #endif /* DUDECT_LOG */
 
   assert(ctx->ticks);
   assert(ctx->exec_times);

@@ -14,6 +14,5 @@ build/
 .vscode/
 .idea/
 
-# Large raw measurement dumps (keep summaries/plots in TH_results/)
-TH_results/**/*.raw
-TH_results/**/*.csv.gz
+# Large csv files (for now)
+ttest_*

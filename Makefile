@@ -25,6 +25,12 @@ BUILD      := build
 
 INCS := -I$(DUDECT_DIR)
 
+# Absolute path of the folder where dudect.h writes the t-test .csv files,
+# so the leakage test binaries can be launched from any directory - Reconfigure this file logic
+# for the CVA6S+ implementation
+RESULTS_DIR := $(CURDIR)/TH_results
+DEFS        := -DDUDECT_RESULTS_DIR='"$(RESULTS_DIR)"'
+
 .PHONY: all examples tests clean
 all: examples tests
 
@@ -40,22 +46,22 @@ examples: $(EXAMPLES)
 
 # The simple example leaks at -O0; higher optimisation may make it constant time.
 $(BUILD)/examples/dudect_simple_O0: $(EX_DIR)/simple/example.c $(DUDECT_DIR)/dudect.h | $(BUILD)/examples
-	$(CC) $(CFLAGS) -O0 $(INCS) -o $@ $< $(LDLIBS)
+	$(CC) $(CFLAGS) -O0 $(INCS) $(DEFS) -o $@ $< $(LDLIBS)
 
 $(BUILD)/examples/dudect_simple_O2: $(EX_DIR)/simple/example.c $(DUDECT_DIR)/dudect.h | $(BUILD)/examples
-	$(CC) $(CFLAGS) -O2 $(INCS) -o $@ $< $(LDLIBS)
+	$(CC) $(CFLAGS) -O2 $(INCS) $(DEFS) -o $@ $< $(LDLIBS)
 
 $(BUILD)/examples/dudect_aes32: $(wildcard $(EX_DIR)/aes32/*.c) $(DUDECT_DIR)/dudect.h | $(BUILD)/examples
-	$(CC) $(CFLAGS) $(OPT) $(INCS) -o $@ $(wildcard $(EX_DIR)/aes32/*.c) $(LDLIBS)
+	$(CC) $(CFLAGS) $(OPT) $(INCS) $(DEFS) -o $@ $(wildcard $(EX_DIR)/aes32/*.c) $(LDLIBS)
 
 $(BUILD)/examples/dudect_aesbitsliced: $(wildcard $(EX_DIR)/aesbitsliced/*.c) $(DUDECT_DIR)/dudect.h | $(BUILD)/examples
-	$(CC) $(CFLAGS) $(OPT) $(INCS) -o $@ $(wildcard $(EX_DIR)/aesbitsliced/*.c) $(LDLIBS)
+	$(CC) $(CFLAGS) $(OPT) $(INCS) $(DEFS) -o $@ $(wildcard $(EX_DIR)/aesbitsliced/*.c) $(LDLIBS)
 
 $(BUILD)/examples/dudect_donna: $(wildcard $(EX_DIR)/donna/*.c) $(DUDECT_DIR)/dudect.h | $(BUILD)/examples
-	$(CC) $(CFLAGS) $(OPT) $(INCS) -o $@ $(wildcard $(EX_DIR)/donna/*.c) $(LDLIBS)
+	$(CC) $(CFLAGS) $(OPT) $(INCS) $(DEFS) -o $@ $(wildcard $(EX_DIR)/donna/*.c) $(LDLIBS)
 
 $(BUILD)/examples/dudect_donnabad: $(wildcard $(EX_DIR)/donnabad/*.c) $(DUDECT_DIR)/dudect.h | $(BUILD)/examples
-	$(CC) $(CFLAGS) $(OPT) $(INCS) -o $@ $(wildcard $(EX_DIR)/donnabad/*.c) $(LDLIBS)
+	$(CC) $(CFLAGS) $(OPT) $(INCS) $(DEFS) -o $@ $(wildcard $(EX_DIR)/donnabad/*.c) $(LDLIBS)
 
 # --- leakage tests -----------------------------------------------------------
 # 
@@ -89,7 +95,7 @@ $(TEST_NAMES:%=%_test): %_test: $(BUILD)/$(TESTS_DIR)/%_test
 $(BUILD)/$(TESTS_DIR)/%_test: $$(wildcard $(TESTS_DIR)/$$*_test/*.c $(TESTS_DIR)/$$*_test/*.h) \
                               $$(filter-out $(TARGETS_DIR)/$$*/$$*_tb.c,$$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h)) \
                               $(DUDECT_DIR)/dudect.h | $(BUILD)/$(TESTS_DIR)
-	$(CC) $(CFLAGS) $(OPT) $(INCS) -I$(TARGETS_DIR)/$* -o $@ $(filter %.c,$^) $(LDLIBS)
+	$(CC) $(CFLAGS) $(OPT) $(INCS) $(DEFS) -I$(TARGETS_DIR)/$* -o $@ $(filter %.c,$^) $(LDLIBS)
 
 # --- TH_testbenches ----------------------------------------------------------
 # Convention:

@@ -3,11 +3,11 @@
 #include <string.h>
 #include "TH_simple.h"
 
-#define MEASUREMENTS_PER_CHUNK 100000
 #define DUDECT_IMPLEMENTATION
 #include "dudect.h"
 
-#define SECRET_LEN_BYTES (1)
+#define MEASUREMENTS_PER_CHUNK 1000000
+#define SECRET_LEN_BYTES 1
 
 /* this will be called over and over */
 uint8_t do_one_computation(uint8_t *data) {
