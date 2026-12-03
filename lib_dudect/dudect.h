@@ -75,6 +75,7 @@ extern "C" {
 
 #include <stddef.h>
 #include <stdint.h>
+
 /* Z: x86 intrinsics are only needed (and only available) on x86 targets.
    See cpucycles() below for the per-architecture cycle counters. */
 #if defined(__x86_64__) || defined(__i386__)
@@ -283,9 +284,48 @@ static void prepare_percentiles(dudect_ctx_t *ctx) {
   }
 }
 
-/* this comes from ebacs */
-/* Z: Random bytes generation function that generates the random bytes
-that will form the random inputs of our tested function (prepare_inputs() will do that) */
+/* Z: Random bytes generation function - Generates the random bytes
+that will form the random inputs of our tested function 
+Different implementation for riscv and ARM, x86 architectures */
+#if defined(__riscv)
+
+static inline int64_t cpucycles(void);
+
+/* Produces a 32-bit pseudorandom value */
+static uint32_t riscv_prng_next(uint64_t *state) {
+  uint64_t old_state = *state;
+  *state = old_state * UINT64_C(6364136223846793005) +
+           UINT64_C(1442695040888963407);
+
+  uint32_t value = (uint32_t)(((old_state >> 18u) ^ old_state) >> 27u);
+  uint32_t rotation = (uint32_t)(old_state >> 59u);
+  return (value >> rotation) | (value << ((0u - rotation) & 31u));
+}
+
+/* Once seeds the PRNG and then produces the random bytes */
+void randombytes(uint8_t *x, size_t how_much) {
+  static uint64_t state;
+  static bool initialized;
+
+  if (!initialized) {
+    state = 0;
+    (void)riscv_prng_next(&state);
+    state += (uint64_t)cpucycles();
+    (void)riscv_prng_next(&state);
+    initialized = true;
+  }
+
+  while (how_much > 0) {
+    uint32_t value = riscv_prng_next(&state);
+    for (size_t i = 0; i < sizeof(value) && how_much > 0; i++, how_much--) {
+      *x++ = (uint8_t)value;
+      value >>= 8;
+    }
+  }
+}
+
+#else
+
 void randombytes(uint8_t *x, size_t how_much) {
   ssize_t i;
   static int fd = -1;
@@ -317,6 +357,8 @@ void randombytes(uint8_t *x, size_t how_much) {
     xlen -= i;
   }
 }
+
+#endif
 
 uint8_t randombit(void) {
   uint8_t ret = 0;

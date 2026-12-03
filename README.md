@@ -108,12 +108,10 @@ The repo ships with a deliberately leaky example (`TH_simple`). It returns insta
 and sleeps for random inputs.
 
 ```bash
-make                                        # build examples + leakage tests
-./build/TH_leakage_tests/TH_simple_test     # run the leakage test
-./plot.sh simple_test                       # plot -> TH_plot/simple_test.png
+make examples x86-tests                    # build examples and leakage tests for x86-64
 ```
 
-It should report `Probably not constant time` (or `Definitely not constant time`) within a few seconds.
+The host leakage test is written to `build/x86/TH_simple_test`.
 
 ---
 
@@ -159,8 +157,10 @@ Keep `#define DUDECT_IMPLEMENTATION` before `#include "dudect.h"`, in this file 
 ### Step 4: Compile
 
 ```bash
-make tests              # build every leakage test
-make TH_<name>_test     # build only yours
+make x86-tests                  # build every leakage test for x86-64
+make x86-TH_<name>_test         # build only yours for x86-64
+make tests                      # build every leakage test for RISC-V
+make TH_<name>_test             # build only yours for RISC-V
 ```
 
 New folders are picked up automatically. You never need to edit the Makefile.
@@ -168,10 +168,11 @@ New folders are picked up automatically. You never need to edit the Makefile.
 ### Step 5: Run
 
 ```bash
-./build/TH_leakage_tests/TH_<name>_test
+build/x86/TH_<name>_test
 ```
 
-The binary can be started from any directory, because the absolute path of `TH_results/` is compiled in.
+The x86-64 executable runs natively. RISC-V builds are bare-metal ELFs; launch those with your CVA6
+platform or simulator.
 
 ### Step 6: Plot
 
@@ -189,10 +190,12 @@ Run every command from the project root.
 
 | Command | What it builds | Output location |
 |---|---|---|
-| `make` or `make all` | upstream examples **+** all leakage tests (not testbenches) | `build/examples/`, `build/TH_leakage_tests/` |
+| `make` or `make all` | x86-64 upstream examples **+** all RISC-V leakage-test ELFs | `build/examples/`, `build/riscv/` |
 | `make examples` | the 6 upstream dudect examples (sanity checks) | `build/examples/dudect_simple_O0`, `dudect_simple_O2`, `dudect_aes32`, `dudect_aesbitsliced`, `dudect_donna`, `dudect_donnabad` |
-| `make tests` | one binary for every `TH_leakage_tests/TH_<name>_test/` | `build/TH_leakage_tests/TH_<name>_test` |
-| `make TH_<name>_test` | only that leakage test | `build/TH_leakage_tests/TH_<name>_test` |
+| `make tests` | one RISC-V ELF for every `TH_leakage_tests/TH_<name>_test/` | `build/riscv/TH_<name>_test.elf` |
+| `make TH_<name>_test` | only that RISC-V leakage test | `build/riscv/TH_<name>_test.elf` |
+| `make x86-tests` | one x86-64 executable for every leakage test | `build/x86/TH_<name>_test` |
+| `make x86-TH_<name>_test` | only that x86-64 leakage test | `build/x86/TH_<name>_test` |
 | `make tb` | every `TH_targets/TH_<name>/TH_<name>_tb.c` | `build/TH_testbenches/TH_<name>_tb` |
 | `make TH_<name>_tb` | only that testbench | `build/TH_testbenches/TH_<name>_tb` |
 | `make clean` | deletes the whole `build/` folder | none |
@@ -202,7 +205,11 @@ Run every command from the project root.
 | Option | Effect | Example |
 |---|---|---|
 | `OPT=...` | optimisation level (default `-O2`). **This can change whether code leaks!** | `make tests OPT=-O0` |
-| `CC=...` | compiler, e.g. a cross-compiler | `make tests CC=riscv64-unknown-elf-gcc` |
+| `CC=...` | x86-64 compiler for upstream examples, testbenches, and x86 leakage tests (default: `x86_64-linux-gnu-gcc`) | `make examples tb CC=gcc` |
+| `RISCV_CC=...` | RISC-V compiler for leakage tests (default: `$(HOME)/RV64/toolchain/bin/riscv-none-elf-gcc`) | `make tests RISCV_CC=/path/to/riscv-none-elf-gcc` |
+| `RISCV=...` | RISC-V toolchain directory | `make tests RISCV=/path/to/toolchain` |
+| `CVA6=...` | CVA6 source directory containing `verif/` and `config/` (default: `$(HOME)/RV64/CVA6_project/cva6`) | `make tests CVA6=/path/to/cva6` |
+| `ARCH=...`, `ABI=...` | RISC-V ISA and ABI (defaults: `rv64gc`, `lp64d`) | `make tests ARCH=rv64imac ABI=lp64` |
 
 > 💡 `make` only rebuilds when a source file changes, **not** when you change `OPT` or `CC`. Run
 > `make clean` first when you switch options.
@@ -299,10 +306,12 @@ Execution time is measured with the CPU's own counter, chosen automatically at c
 | ARM64 (e.g. Apple Silicon) | `cntvct_el0` (with `isb`) | 24 MHz timer on M-series, **not** a true cycle counter, so it has coarser resolution |
 | RISC-V (e.g. CVA6) | `rdcycle` (`rdcycleh` on RV32) | true cycle counter |
 
-To cross-compile, pass the compiler: `make clean && make tests CC=riscv64-unknown-elf-gcc`.
+`make tests` and `make TH_<name>_test` retain the configured RISC-V toolchain and CVA6 bare-metal
+startup/linker files. `make x86-tests` and `make x86-TH_<name>_test` build native x86-64 executables.
+Upstream examples and testbenches also use the x86-64 `CC`.
 
 > For the best results run on an idle machine, close other heavy programs, and keep the laptop
-> plugged in. Background noise makes leakage harder to detect.
+> plugged in. Background noise makes leakage harder to detect or encourages a false positive result.
 
 ---
 
