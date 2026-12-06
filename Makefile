@@ -33,23 +33,25 @@ INCS := -I$(DUDECT_DIR)
 # ---------------------------------------------------------------------------
 # CVA6 RISC-V Compilation setup: toolchain and runtime options
 # ---------------------------------------------------------------------------
-RISCV        ?= $(HOME)/RV64/toolchain-medany
-CVA6         ?= $(HOME)/RV64/CVA6_project/cva6
-RISCV_CC     ?= $(RISCV)/bin/riscv-none-elf-gcc
-ARCH         ?= rv64gc
-ABI          ?= lp64d
-RISCV_BUILD  := $(BUILD)/riscv
+RISCV        	?= $(HOME)/RV64/toolchain-medany
+CVA6         	?= $(HOME)/RV64/CVA6_project/cva6
+RISCV_CC     	?= $(RISCV)/bin/riscv-none-elf-gcc
+ARCH         	?= rv64gc
+ABI          	?= lp64d
+RISCV_BUILD  	:= $(BUILD)/riscv
 
-COMMON   := $(CVA6)/verif/tests/custom/common
-ENV      := $(CVA6)/verif/tests/custom/env
-CRT      := $(COMMON)/crt.S
-SYSCALLS := $(COMMON)/syscalls.c
-LINKER   ?= $(CVA6)/config/gen_from_riscv_config/linker/link.ld
+UART_DIR  		= $(CVA6)/corev_apu/fpga/src/bootrom/src
+COMMON   		:= $(CVA6)/verif/tests/custom/common
+ENV      		:= $(CVA6)/verif/tests/custom/env
+CRT      		:= $(COMMON)/crt.S
+SYSCALLS 		:= $(HOME)/RV64/custom_syscall/custom_syscall.c
+LINKER   		?= $(CVA6)/config/gen_from_riscv_config/linker/link.ld
+UART 	  		= $(UART_DIR)/uart.c
 
-RISCV_CFLAGS  ?= -std=gnu11 -Wall -Wextra -march=$(ARCH) -mabi=$(ABI) $(OPT) -g -mcmodel=medany -fno-builtin
-RISCV_CPPFLAGS ?= -I$(COMMON) -I$(ENV)
-RISCV_LDFLAGS ?= -static -nostartfiles -T $(LINKER)
-RISCV_LDLIBS  ?= -lc -lgcc -lm
+RISCV_CFLAGS  	?= -std=gnu11 -Wall -Wextra -march=$(ARCH) -mabi=$(ABI) $(OPT) -I$(UART_DIR) -g -mcmodel=medany -fno-builtin
+RISCV_CPPFLAGS 	?= -I$(COMMON) -I$(ENV)
+RISCV_LDFLAGS 	?= -static -nostdlib -T $(LINKER)
+RISCV_LDLIBS  	?= -lc -lgcc -lm
 
 # ---------------------------------------------------------------------------
 # Absolute path of the folder where dudect.h writes the t-test .csv files,
@@ -128,7 +130,7 @@ $(RISCV_BUILD)/%_test.elf: $$(wildcard $(TESTS_DIR)/$$*_test/*.c $(TESTS_DIR)/$$
                               $$(filter-out $(TARGETS_DIR)/$$*/$$*_tb.c,$$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h)) \
                               $(DUDECT_DIR)/dudect.h $(CRT) $(SYSCALLS) $(LINKER) | $(RISCV_BUILD)
 	$(RISCV_CC) $(RISCV_CFLAGS) $(RISCV_CPPFLAGS) $(INCS) $(DEFS) -I$(TARGETS_DIR)/$* \
-		$(RISCV_LDFLAGS) $(CRT) $(SYSCALLS) $(filter-out $(SYSCALLS),$(filter %.c,$^)) \
+		$(RISCV_LDFLAGS) $(CRT) $(SYSCALLS) $(UART) $(filter-out $(SYSCALLS),$(filter %.c,$^)) \
 		-o $@ $(RISCV_LDLIBS)
 
 # ---------------------------------------------------------------------------
