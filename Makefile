@@ -4,6 +4,8 @@
 #   make examples          	build the upstream dudect examples (sanity checks)
 #   make tests             	build every TH_leakage_tests/TH_<name>_test/ for RISC-V
 #   make TH_<name>_test    	build a single RISC-V leakage test
+#   make binsec            	build every TH_targets/TH_<name>/TH_<name>_binsec.c for RISC-V
+#   make TH_<name>_binsec  	build a single RISC-V Binsec harness
 #   make x86-tests         	build every TH_leakage_tests/TH_<name>_test/ for x86-64
 #   make x86-TH_<name>_test build a single x86-64 leakage test
 #	make tb				   	build every TH_targets/TH_<name>_tb/
@@ -39,6 +41,7 @@ RISCV_CC     	?= $(RISCV)/bin/riscv-none-elf-gcc
 ARCH         	?= rv64gc
 ABI          	?= lp64d
 RISCV_BUILD  	:= $(BUILD)/riscv
+BINSEC_BUILD 	:= $(BUILD)/binsec
 
 UART_DIR  		= $(CVA6)/corev_apu/fpga/src/bootrom/src
 COMMON   		:= $(CVA6)/verif/tests/custom/common
@@ -127,9 +130,37 @@ $(TEST_NAMES:%=%_test): %_test: $(RISCV_BUILD)/%_test.elf
 
 .SECONDEXPANSION:
 $(RISCV_BUILD)/%_test.elf: $$(wildcard $(TESTS_DIR)/$$*_test/*.c $(TESTS_DIR)/$$*_test/*.h) \
-                              $$(filter-out $(TARGETS_DIR)/$$*/$$*_tb.c,$$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h)) \
+                              $$(filter-out $(TARGETS_DIR)/$$*/$$*_tb.c $(TARGETS_DIR)/$$*/$$*_binsec.c,$$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h)) \
                               $(DUDECT_DIR)/dudect.h $(CRT) $(SYSCALLS) $(LINKER) | $(RISCV_BUILD)
 	$(RISCV_CC) $(RISCV_CFLAGS) $(RISCV_CPPFLAGS) $(INCS) $(DEFS) -I$(TARGETS_DIR)/$* \
+		$(RISCV_LDFLAGS) $(CRT) $(SYSCALLS) $(UART) $(filter-out $(SYSCALLS),$(filter %.c,$^)) \
+		-o $@ $(RISCV_LDLIBS)
+
+# ---------------------------------------------------------------------------
+# RISC-V Binsec harnesses
+#
+# The code below compiles, links and creates a binary .elf file
+# for every TH_<name>_binsec.c. This .elf is used for the constant-time
+# evaluation of the tested cryptographic code by the BINSEC tool
+#
+# Convention:
+#   TH_targets/TH_<name>/TH_<name>_binsec.c  Binsec harness (one main())
+#   TH_targets/TH_<name>/*.c, *.h            implementation under test
+# Output:
+#   build/binsec/TH_<name>_binsec.elf
+# ---------------------------------------------------------------------------
+BINSEC_NAMES := $(patsubst %_binsec.c,%,$(notdir $(wildcard $(TARGETS_DIR)/TH_*/TH_*_binsec.c)))
+BINSEC_BINS  := $(patsubst %,$(BINSEC_BUILD)/%_binsec.elf,$(BINSEC_NAMES))
+
+.PHONY: binsec $(BINSEC_NAMES:%=%_binsec)
+binsec: $(BINSEC_BINS)
+
+$(BINSEC_NAMES:%=%_binsec): %_binsec: $(BINSEC_BUILD)/%_binsec.elf
+
+$(BINSEC_BUILD)/%_binsec.elf: $$(wildcard $(TARGETS_DIR)/$$*/$$*_binsec.c $(TARGETS_DIR)/$$*/*.h) \
+                             $$(filter-out $(TARGETS_DIR)/$$*/$$*_tb.c $(TARGETS_DIR)/$$*/$$*_binsec.c,$$(wildcard $(TARGETS_DIR)/$$*/*.c)) \
+                             $(CRT) $(SYSCALLS) $(LINKER) | $(BINSEC_BUILD)
+	$(RISCV_CC) $(RISCV_CFLAGS) $(RISCV_CPPFLAGS) $(INCS) -I$(TARGETS_DIR)/$* \
 		$(RISCV_LDFLAGS) $(CRT) $(SYSCALLS) $(UART) $(filter-out $(SYSCALLS),$(filter %.c,$^)) \
 		-o $@ $(RISCV_LDLIBS)
 
@@ -155,7 +186,7 @@ x86-tests: $(X86_TEST_BINS)
 $(TEST_NAMES:%=x86-%_test): x86-%_test: $(X86_BUILD)/%_test
 
 $(X86_BUILD)/%_test: $$(wildcard $(TESTS_DIR)/$$*_test/*.c $(TESTS_DIR)/$$*_test/*.h) \
-                     $$(filter-out $(TARGETS_DIR)/$$*/$$*_tb.c,$$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h)) \
+                     $$(filter-out $(TARGETS_DIR)/$$*/$$*_tb.c $(TARGETS_DIR)/$$*/$$*_binsec.c,$$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h)) \
                      $(DUDECT_DIR)/dudect.h | $(X86_BUILD)
 	$(CC) $(CFLAGS) $(OPT) $(INCS) $(DEFS) -I$(TARGETS_DIR)/$* \
 		-o $@ $(filter %.c,$^) $(LDLIBS)
@@ -183,7 +214,7 @@ tb: $(TB_BINS)
 .PHONY: $(TB_NAMES:%=%_tb)
 $(TB_NAMES:%=%_tb): %_tb: $(BUILD)/TH_testbenches/%_tb
 
-$(BUILD)/TH_testbenches/%_tb: $$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h) | $(BUILD)/TH_testbenches
+$(BUILD)/TH_testbenches/%_tb: $$(filter-out $(TARGETS_DIR)/$$*/$$*_binsec.c,$$(wildcard $(TARGETS_DIR)/$$*/*.c $(TARGETS_DIR)/$$*/*.h)) | $(BUILD)/TH_testbenches
 	$(CC) $(CFLAGS) $(OPT) -I$(TARGETS_DIR)/$* -o $@ $(filter %.c,$^) $(LDLIBS)
 
 $(BUILD)/TH_testbenches:
@@ -192,7 +223,7 @@ $(BUILD)/TH_testbenches:
 #------------------------------------------------------------------------------
 #	Build directories
 #------------------------------------------------------------------------------
-$(BUILD)/examples $(RISCV_BUILD) $(X86_BUILD):
+$(BUILD)/examples $(RISCV_BUILD) $(BINSEC_BUILD) $(X86_BUILD):
 	mkdir -p $@
 
 #------------------------------------------------------------------------------

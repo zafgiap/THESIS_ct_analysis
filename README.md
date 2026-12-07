@@ -84,8 +84,9 @@ THESIS_dudect_test/
 │
 ├── TH_targets/            # the CODE UNDER TEST, one folder per implementation
 │   └── TH_<name>/
-│       ├── *.c, *.h       #   your implementation
-│       └── TH_<name>_tb.c #   (optional) functional testbench
+│       ├── *.c, *.h               #   your implementation
+│       ├── TH_<name>_tb.c         #   (optional) functional testbench
+│       └── TH_<name>_binsec.c     #   (optional) Binsec harness, built for RISC-V
 │
 ├── TH_leakage_tests/      # the dudect HARNESSES, one folder per target
 │   └── TH_<name>_test/
@@ -154,18 +155,28 @@ into it (e.g. as `TH_<name>_test.c`). Then adapt it:
 
 Keep `#define DUDECT_IMPLEMENTATION` before `#include "dudect.h"`, in this file only.
 
-### Step 4: Compile
+### Step 4 *(optional)*: Add a Binsec harness
+
+Add `TH_targets/TH_<name>/TH_<name>_binsec.c` with its own `main()` and Binsec inputs. It is
+compiled and linked with the other implementation files in `TH_targets/TH_<name>/` using the
+configured RISC-V toolchain and CVA6 startup/linker files. Build all Binsec harnesses with
+`make binsec`, or only yours with `make TH_<name>_binsec`; the ELF is written to
+`build/binsec/TH_<name>_binsec.elf`.
+
+### Step 5: Compile
 
 ```bash
 make x86-tests                  # build every leakage test for x86-64
 make x86-TH_<name>_test         # build only yours for x86-64
 make tests                      # build every leakage test for RISC-V
 make TH_<name>_test             # build only yours for RISC-V
+make binsec                     # build every Binsec harness for RISC-V
+make TH_<name>_binsec           # build only your Binsec harness for RISC-V
 ```
 
 New folders are picked up automatically. You never need to edit the Makefile.
 
-### Step 5: Run
+### Step 6: Run
 
 ```bash
 build/x86/TH_<name>_test
@@ -174,7 +185,7 @@ build/x86/TH_<name>_test
 The x86-64 executable runs natively. RISC-V builds are bare-metal ELFs; launch those with your CVA6
 platform or simulator.
 
-### Step 6: Plot
+### Step 7: Plot
 
 ```bash
 ./plot.sh <plot_name>
@@ -194,6 +205,8 @@ Run every command from the project root.
 | `make examples` | the 6 upstream dudect examples (sanity checks) | `build/examples/dudect_simple_O0`, `dudect_simple_O2`, `dudect_aes32`, `dudect_aesbitsliced`, `dudect_donna`, `dudect_donnabad` |
 | `make tests` | one RISC-V ELF for every `TH_leakage_tests/TH_<name>_test/` | `build/riscv/TH_<name>_test.elf` |
 | `make TH_<name>_test` | only that RISC-V leakage test | `build/riscv/TH_<name>_test.elf` |
+| `make binsec` | one RISC-V ELF for every `TH_targets/TH_<name>/TH_<name>_binsec.c` | `build/binsec/TH_<name>_binsec.elf` |
+| `make TH_<name>_binsec` | only that RISC-V Binsec harness | `build/binsec/TH_<name>_binsec.elf` |
 | `make x86-tests` | one x86-64 executable for every leakage test | `build/x86/TH_<name>_test` |
 | `make x86-TH_<name>_test` | only that x86-64 leakage test | `build/x86/TH_<name>_test` |
 | `make tb` | every `TH_targets/TH_<name>/TH_<name>_tb.c` | `build/TH_testbenches/TH_<name>_tb` |
@@ -306,9 +319,10 @@ Execution time is measured with the CPU's own counter, chosen automatically at c
 | ARM64 (e.g. Apple Silicon) | `cntvct_el0` (with `isb`) | 24 MHz timer on M-series, **not** a true cycle counter, so it has coarser resolution |
 | RISC-V (e.g. CVA6) | `rdcycle` (`rdcycleh` on RV32) | true cycle counter |
 
-`make tests` and `make TH_<name>_test` retain the configured RISC-V toolchain and CVA6 bare-metal
-startup/linker files. `make x86-tests` and `make x86-TH_<name>_test` build native x86-64 executables.
-Upstream examples and testbenches also use the x86-64 `CC`.
+`make tests`, `make TH_<name>_test`, `make binsec`, and `make TH_<name>_binsec` use the configured
+RISC-V toolchain and CVA6 bare-metal startup/linker files. `make x86-tests` and
+`make x86-TH_<name>_test` build native x86-64 executables. Upstream examples and testbenches also
+use the x86-64 `CC`.
 
 > For the best results run on an idle machine, close other heavy programs, and keep the laptop
 > plugged in. Background noise makes leakage harder to detect or encourages a false positive result.
