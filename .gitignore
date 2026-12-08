@@ -22,3 +22,9 @@ ttest_*
 
 # png files (for now)
 *.png
+
+# binsec example (removed because it is more releveant to the binsec project)
+/TH_targets/TH_binsec_example/
+
+# transfer to binsec script
+transfer_to_binsec.sh
