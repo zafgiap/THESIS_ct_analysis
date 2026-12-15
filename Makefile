@@ -33,7 +33,8 @@ X86_BUILD  := $(BUILD)/x86
 INCS := -I$(DUDECT_DIR)
 
 # ---------------------------------------------------------------------------
-# CVA6 RISC-V Compilation setup: toolchain and runtime options
+# CVA6 RISC-V Compilation setup: toolchain and runtime options for both 
+# 64-bit and 32-bit architectures + multilib support
 # ---------------------------------------------------------------------------
 RISCV        	?= $(HOME)/RV64/toolchain-medany
 CVA6         	?= $(HOME)/RV64/CVA6_project/cva6
@@ -62,7 +63,8 @@ RISCV_LDLIBS  	?= -lc -lgcc -lm
 # for the CVA6S+ implementation
 # ---------------------------------------------------------------------------
 RESULTS_DIR := $(CURDIR)/TH_results
-DEFS        := -DDUDECT_RESULTS_DIR='"$(RESULTS_DIR)"'
+CRYPTO_NAME ?=
+DEFS        := -DDUDECT_RESULTS_DIR='"$(RESULTS_DIR)"' -DDUDECT_CRYPTO_NAME='"$(CRYPTO_NAME)"'
 
 .PHONY: all examples tests clean
 all: examples tests

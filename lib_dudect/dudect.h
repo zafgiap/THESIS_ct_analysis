@@ -110,6 +110,9 @@ extern "C" {
 /* Z: 1 = write the t-test .csv files, 0 = disabled (faster runs) */
 #define DUDECT_LOG 1
 
+/* Z: 1 = create the RTLF .csv file, 0 = neglect it */
+#define RTLF_FILE_LOG 1
+
 /*
    Z: minimum gap (in cumulative samples) between two .csv points of every t-test. Reducing it trades
    run time and file size for plot resolution at the start of the run
@@ -137,6 +140,11 @@ extern "C" {
    binary is launched from, unless an absolute path is passed with -DDUDECT_RESULTS_DIR=...) */
 #ifndef DUDECT_RESULTS_DIR
 #define DUDECT_RESULTS_DIR "TH_results"
+#endif
+
+/* Optional filename suffix, set by the Makefile's CRYPTO_NAME variable. */
+#ifndef DUDECT_CRYPTO_NAME
+#define DUDECT_CRYPTO_NAME ""
 #endif
 
 // ======================================================================== //
@@ -444,19 +452,33 @@ static double crop_percentage(int k) {
   return 100.0 * (1 - pow(0.5, 10 * (double)k / DUDECT_NUMBER_PERCENTILES));
 }
 
+#if DUDECT_LOG || RTLF_FILE_LOG
+static const char *dudect_crypto_suffix(void) {
+  return DUDECT_CRYPTO_NAME[0] == '\0' ? "" : "_" DUDECT_CRYPTO_NAME;
+}
+#endif
+
+#if RTLF_FILE_LOG
+static void rtlf_csv_name(char *buf, size_t len) {
+  snprintf(buf, len, DUDECT_RESULTS_DIR "/RTLF_input%s.csv", dudect_crypto_suffix());
+}
+#endif
+
 #if DUDECT_LOG
 /* Z: Builds the .csv filename for t-test number t_test_num.
-   Index layout: 0 = full (uncropped) test        -> ttest_full.csv
-                 1..DUDECT_NUMBER_PERCENTILES      -> ttest_<percentage>_crop.csv (e.g. ttest_06.697_crop.csv)
-                 DUDECT_TESTS - 1 = second order   -> ttest_second_order.csv
+   Index layout: 0 = full (uncropped) test        -> ttest_full[_<crypto>].csv
+                 1..DUDECT_NUMBER_PERCENTILES      -> ttest_<percentage>_crop[_<crypto>].csv
+                 DUDECT_TESTS - 1 = second order   -> ttest_second_order[_<crypto>].csv
    The percentage is zero-padded (%06.3f) so alphabetical order = crop order */
 static void ttest_csv_name(char *buf, size_t len, int t_test_num) {
+  const char *suffix = dudect_crypto_suffix();
   if (t_test_num == 0) {
-    snprintf(buf, len, DUDECT_RESULTS_DIR "/ttest_full.csv");
+    snprintf(buf, len, DUDECT_RESULTS_DIR "/ttest_full%s.csv", suffix);
   } else if (t_test_num == DUDECT_TESTS - 1) {
-    snprintf(buf, len, DUDECT_RESULTS_DIR "/ttest_second_order.csv");
+    snprintf(buf, len, DUDECT_RESULTS_DIR "/ttest_second_order%s.csv", suffix);
   } else {
-    snprintf(buf, len, DUDECT_RESULTS_DIR "/ttest_%06.3f_crop.csv", crop_percentage(t_test_num));
+    snprintf(buf, len, DUDECT_RESULTS_DIR "/ttest_%06.3f_crop%s.csv",
+             crop_percentage(t_test_num), suffix);
   }
 }
 
@@ -480,6 +502,7 @@ static void t_intermediate_compute(dudect_ctx_t *d_ctx, int t_test_num) {
     perror(title);
     return;
   }
+
   /* Z: In "a" mode the initial position is implementation-defined (start or end of file),
      so move to the end explicitly: then ftell() = file size, and 0 means a new (empty) file */
   fseek(f, 0, SEEK_END);
@@ -490,6 +513,16 @@ static void t_intermediate_compute(dudect_ctx_t *d_ctx, int t_test_num) {
 #endif /* DUDECT_LOG */
 
 static void update_statistics(dudect_ctx_t *ctx) {
+
+  #if RTLF_FILE_LOG
+    char RTLF_title[256];
+    rtlf_csv_name(RTLF_title, sizeof(RTLF_title));
+    FILE *RTLF_f = fopen(RTLF_title, "a");
+    if (RTLF_f == NULL) {
+      perror(RTLF_title);
+    }
+  #endif
+
   for (size_t i = 10 /* discard the first few measurements */; i < (ctx->config->number_measurements-1); i++) {
     int64_t difference = ctx->exec_times[i];
 
@@ -533,7 +566,21 @@ static void update_statistics(dudect_ctx_t *ctx) {
       ctx->next_write = total + gap;
     }
     #endif /* DUDECT_LOG */
+
+    #if RTLF_FILE_LOG
+    /* Z: RTLF file population. X: Fixed class, Y: Random class */
+    if (RTLF_f != NULL) {
+      char rtlf_class = ctx->classes[i] == 0 ? 'X' : 'Y';
+      fprintf(RTLF_f, "%c,%" PRId64 "\n", rtlf_class, difference);
+    }
+    #endif /* RTLF_FILE_LOG */
   }
+
+  #if RTLF_FILE_LOG
+    if (RTLF_f != NULL) {
+      fclose(RTLF_f);
+    }
+  #endif
 }
 
 #if DUDECT_TRACE
@@ -698,6 +745,21 @@ int dudect_init(dudect_ctx_t *ctx, dudect_config_t *conf)
     remove(title);
   }
   #endif /* DUDECT_LOG */
+
+  #if RTLF_FILE_LOG
+  /* Z: Remove the RTLF log file of the previous run */
+  char RTLF_title[256];
+  rtlf_csv_name(RTLF_title, sizeof(RTLF_title));
+  remove(RTLF_title);
+
+  FILE *RTLF_f = fopen(RTLF_title, "w");
+  if (RTLF_f == NULL) {
+    perror(RTLF_title);
+  } else {
+    fprintf(RTLF_f, "V1,V2\n");
+    fclose(RTLF_f);
+  }
+  #endif /* RTLF_input */
 
   assert(ctx->ticks);
   assert(ctx->exec_times);

@@ -16,7 +16,7 @@ uint8_t do_one_computation(uint8_t *data) {
 
 /* called once per number_measurements */
 void prepare_inputs(dudect_config_t *c, uint8_t *input_data, uint8_t *classes) {
-  // randombytes() fills instanlty the input_data array with the amount of random data we will need
+  // randombytes() fills instanlty all the input_data array with the amount of random data we will need
   randombytes(input_data, c->number_measurements * c->chunk_size);
   for (size_t i = 0; i < c->number_measurements; i++) {
     /* it is important to randomize the class sequence */

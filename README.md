@@ -38,11 +38,23 @@ hypothesis** that both classes have the same timing. If the null hypothesis is r
 
 Several t-tests run in parallel on the same measurements:
 
-| Test | Output file | Purpose |
+| Test | Output file (*in /TH_results*) | Purpose |
 |---|---|---|
-| Full (uncropped) first-order test | `ttest_full.csv` | t-test on all raw measurements |
-| Percentile-cropped tests (10 by default) | `ttest_<pct>_crop.csv` | Same test, but measurements above a percentile are dropped. This removes noise such as interrupts and cache misses |
-| Second-order test | `ttest_second_order.csv` | Detects leakage in the *variance* rather than the mean |
+| Full (uncropped) first-order test | `ttest_full[_<crypto>].csv` | t-test on all raw measurements |
+| Percentile-cropped tests (10 by default) | `ttest_<pct>_crop[_<crypto>].csv` | Same test, but measurements above a percentile are dropped. This removes noise such as interrupts and cache misses |
+| Second-order test | `ttest_second_order[_<crypto>].csv` | Detects leakage in the *variance* rather than the mean |
+
+Pass `CRYPTO_NAME` to the Make command to suffix the generated CSV files, for example:
+
+```bash
+make -B x86-TH_simple_test CRYPTO_NAME=chacha20
+```
+
+`-B` forces Make to rebuild the binary so the supplied `CRYPTO_NAME` is compiled in, even if the
+target already exists. If `CRYPTO_NAME` is omitted, the t-test files have no crypto suffix (for
+example, `ttest_full.csv`). The RTLF input file is named `RTLF_input_<crypto_code_name>.csv` when
+`CRYPTO_NAME` is set, and `RTLF_input.csv` when it is unset. See the [Makefile reference](#makefile-reference)
+for details.
 
 ### Modifications to dudect
 
@@ -109,10 +121,11 @@ The repo ships with a deliberately leaky example (`TH_simple`). It returns insta
 and sleeps for random inputs.
 
 ```bash
-make examples x86-tests                    # build examples and leakage tests for x86-64
+make -B x86-tests CRYPTO_NAME=<NAME>    
+# build every TH_leakage_tests/TH_<name>_test/ for x86-64
 ```
 
-The host leakage test is written to `build/x86/TH_simple_test`.
+The produced **TH_simple_test** executable is stored in `build/x86/TH_simple_test`.
 
 ---
 
@@ -149,8 +162,8 @@ into it (e.g. as `TH_<name>_test.c`). Then adapt it:
 |---|---|
 | `#include "TH_<name>.h"` | include your implementation's header |
 | `do_one_computation()` | call **your** function here. This is the code being timed |
-| `prepare_inputs()` | usually **leave it as is**. It already builds the two classes (fixed = all `0x00`, random = random bytes). Change it only if your fixed class must be something other than zeros |
-| `SECRET_LEN_BYTES` | size of the input your function takes, in bytes (the `chunk_size` of each measurement) |
+| `prepare_inputs()` | usually **leave it as is**. It already builds the two classes (fixed = all `0x00`, random = random bytes). Change it only if your fixed class must be some specific corner case |
+| `SECRET_LEN_BYTES` | size of the **secret** input your function takes, in bytes (the `chunk_size` of each measurement) |
 | `MEASUREMENTS_PER_CHUNK` | how many measurements are taken on each call of `dudect_main()`, i.e. between two printed status lines |
 
 Keep `#define DUDECT_IMPLEMENTATION` before `#include "dudect.h"`, in this file only.
@@ -172,6 +185,8 @@ make tests                      # build every leakage test for RISC-V
 make TH_<name>_test             # build only yours for RISC-V
 make binsec                     # build every Binsec harness for RISC-V
 make TH_<name>_binsec           # build only your Binsec harness for RISC-V
+make tb				   	        # build every TH_targets/TH_<name>_tb/ for x86-64
+make TH_<name>_tb      	        # build a single tb code for x86-64
 ```
 
 New folders are picked up automatically. You never need to edit the Makefile.
@@ -183,7 +198,7 @@ build/x86/TH_<name>_test
 ```
 
 The x86-64 executable runs natively. RISC-V builds are bare-metal ELFs; launch those with your CVA6
-platform or simulator.
+platform.
 
 ### Step 7: Plot
 
@@ -212,6 +227,17 @@ Run every command from the project root.
 | `make tb` | every `TH_targets/TH_<name>/TH_<name>_tb.c` | `build/TH_testbenches/TH_<name>_tb` |
 | `make TH_<name>_tb` | only that testbench | `build/TH_testbenches/TH_<name>_tb` |
 | `make clean` | deletes the whole `build/` folder | none |
+
+> ⚠️ **Important!**
+> If you want the generated log files (*in /TH_results*) to have a suffix dedicated to
+> the cryptographic code they are about (for clarity), use `CRYPTO_NAME` with the **make** command:
+
+```bash
+<make command> CRYPTO_NAME=<CRYPTO_NAME>
+```
+
+Use `-B` when changing the name if the target binary already exists, so Make recompiles it with
+the new suffix.
 
 **Options** (can be combined with any target):
 

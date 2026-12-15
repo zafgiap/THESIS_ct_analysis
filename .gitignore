@@ -23,8 +23,14 @@ ttest_*
 # png files (for now)
 *.png
 
-# binsec example (removed because it is more releveant to the binsec project)
+# binsec example (removed because it is more relevant to the binsec project)
 /TH_targets/TH_binsec_example/
 
 # transfer to binsec script
 transfer_to_binsec.sh
+
+# transfer to rtlf script
+transfer_to_rtlf.sh
+
+# RTLF input file
+/TH_results/RTLF_input*.csv
