@@ -1,4 +1,4 @@
-# THESIS_dudect_test
+# THESIS_ct_analysis
 
 A small framework to quickly and easily detect whether a C implementation is **not constant time**. It is built on the
 [dudect](https://github.com/oreparaz/dudect) library. You drop your code into one folder, write a short
