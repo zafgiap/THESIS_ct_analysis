@@ -122,17 +122,19 @@ and sleeps for random inputs.
 
 ```bash
 make -B x86-tests CRYPTO_NAME=<NAME>    
-# build every TH_leakage_tests/TH_<name>_test/ for x86-64
+# build every TH_leakage_tests/TH_<name>_test/ for x86-64 architecture
 ```
 
 The produced **TH_simple_test** executable is stored in `build/x86/TH_simple_test`.
+
+Execute it from the root project folder with `./build/x86/TH_simple_test`.
 
 ---
 
 ## How to test your own code
 
-Below, replace `<name>` with a short name for your implementation, e.g. `aes`. The resulting folders
-are `TH_targets/TH_aes/` and `TH_leakage_tests/TH_aes_test/`.
+Below, replace `<name>` with a short name for your implementation, e.g. `chacha20`. The resulting folders
+are `TH_targets/TH_chacha20/` and `TH_leakage_tests/TH_chacha20_test/`.
 
 ### Step 1: Add the code under test
 
@@ -140,12 +142,16 @@ Create `TH_targets/TH_<name>/` and put your implementation in it, with all the `
 needs. Every `.c` file in this folder will be compiled and linked into the leakage test, and the folder
 is added to the include path.
 
+For a simple target, a useful convention is to put the cryptographic call and its input setup in the corresponding `TH_targets/TH_<name>/TH_<name>.c` file (see [TH_targets/TH_chacha20/TH_chacha20.c](TH_targets/TH_chacha20/TH_chacha20.c)). Then the dudect harness calls this **wrapper** function (see step 3 below).
+
 ### Step 2 *(optional)*: Add a functional testbench
 
 If you plan to change your code step by step (e.g. to make it constant time), you need a quick way to
 check that it still **works correctly**. Add `TH_targets/TH_<name>/TH_<name>_tb.c` with its own
 `main()`. See [TH_targets/TH_simple/TH_simple_tb.c](TH_targets/TH_simple/TH_simple_tb.c) for a
 minimal PASS/FAIL template.
+
+(*You may need to adapt your tb according to your implementation - See [TH_targets/TH_chacha20/TH_chacha20_tb.c](TH_targets/TH_chacha20/TH_chacha20_tb.c)*)
 
 - Build it with `make tb` (all testbenches) or `make TH_<name>_tb` (only this one).
 - It is **not** built by plain `make`.
@@ -161,7 +167,7 @@ into it (e.g. as `TH_<name>_test.c`). Then adapt it:
 | What to edit | What it does |
 |---|---|
 | `#include "TH_<name>.h"` | include your implementation's header |
-| `do_one_computation()` | call **your** function here. This is the code being timed |
+| `do_one_computation()` | call **your** wrapper function here. This is the code being timed |
 | `prepare_inputs()` | usually **leave it as is**. It already builds the two classes (fixed = all `0x00`, random = random bytes). Change it only if your fixed class must be some specific corner case |
 | `SECRET_LEN_BYTES` | size of the **secret** input your function takes, in bytes (the `chunk_size` of each measurement) |
 | `MEASUREMENTS_PER_CHUNK` | how many measurements are taken on each call of `dudect_main()`, i.e. between two printed status lines |
@@ -197,8 +203,7 @@ New folders are picked up automatically. You never need to edit the Makefile.
 build/x86/TH_<name>_test
 ```
 
-The x86-64 executable runs natively. RISC-V builds are bare-metal ELFs; launch those with your CVA6
-platform.
+The x86-64 executable runs natively. RISC-V builds are bare-metal ELFs and need a RISC-V (CVA6) platform to execute.
 
 ### Step 7: Plot
 
@@ -244,7 +249,7 @@ the new suffix.
 | Option | Effect | Example |
 |---|---|---|
 | `OPT=...` | optimisation level (default `-O2`). **This can change whether code leaks!** | `make tests OPT=-O0` |
-| `CC=...` | x86-64 compiler for upstream examples, testbenches, and x86 leakage tests (default: `x86_64-linux-gnu-gcc`) | `make examples tb CC=gcc` |
+| `CC=...` | x86-64 compiler for upstream examples, testbenches, and x86 leakage tests (default: `gcc`) | `make examples tb CC=gcc` |
 | `RISCV_CC=...` | RISC-V compiler for leakage tests (default: `$(HOME)/RV64/toolchain/bin/riscv-none-elf-gcc`) | `make tests RISCV_CC=/path/to/riscv-none-elf-gcc` |
 | `RISCV=...` | RISC-V toolchain directory | `make tests RISCV=/path/to/toolchain` |
 | `CVA6=...` | CVA6 source directory containing `verif/` and `config/` (default: `$(HOME)/RV64/CVA6_project/cva6`) | `make tests CVA6=/path/to/cva6` |
@@ -286,8 +291,7 @@ meas:    0.01 M, not enough measurements (4210 still to go per class), or
 > finds leakage. Choose a time budget and stop it with `Ctrl+C`, or wrap it with `timeout`:
 >
 > ```bash
-> timeout 1200 ./build/TH_leakage_tests/TH_<name>_test     # Linux: stop after 20 min
-> gtimeout 1200 ./build/TH_leakage_tests/TH_<name>_test    # macOS: brew install coreutils
+> timeout 1200 ./build/x86/TH_<name>_test     # Linux: stop after 20 min
 > ```
 >
 > The `.csv` files are written while the test runs, so you can still plot a run you stopped by hand.
