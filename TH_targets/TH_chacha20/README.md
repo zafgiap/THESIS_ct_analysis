@@ -9,3 +9,4 @@
 - `Function:` crypto_chacha20_ietf
 - `Key size:` 256 bits
 - `Local modifications:` None
+- `Monocypher documentation (chacha20):` https://monocypher.org/manual/chacha20
