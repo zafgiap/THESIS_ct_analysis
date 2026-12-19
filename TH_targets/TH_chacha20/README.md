@@ -10,3 +10,4 @@
 - `Key size:` 256 bits
 - `Local modifications:` None
 - `Monocypher documentation (chacha20):` https://monocypher.org/manual/chacha20
+- `Verification:` https://www.rfc-editor.org/rfc/rfc8439.html#appendix-A.1

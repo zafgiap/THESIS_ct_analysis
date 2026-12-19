@@ -7,11 +7,11 @@
 #define MSG_LEN 32
 
 /* 2. Inputs for BINSEC symbolic execution */
-uint8_t in[MSG_LEN];    /* Public length */
-uint8_t out[MSG_LEN];   /* Public length */
+uint8_t in[MSG_LEN];    /* Public input */
+uint8_t out[MSG_LEN];   /* Public output */
 uint8_t key[32];        /* Secret input */
-uint8_t nonce[12];      /* Public length */
-uint32_t ctr;           /* Public length */
+uint8_t nonce[12];      /* Public input */
+uint32_t ctr;           /* Public input */
 
 volatile uint8_t observable_out[MSG_LEN];
 
